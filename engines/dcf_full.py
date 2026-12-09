@@ -124,12 +124,19 @@ def build_full_model(company: str, assumptions: dict, year: int | None = None) -
     if ebit_margin_target is not None:
         # ebit_margin_pct(기존 compute_dcf 파라미터)를 존중 — COGS:SG&A 과거 비중을
         # 유지한 채 합계(=매출-EBIT)를 목표 마진에 맞게 스케일.
-        opex_target_pct = 100 - float(ebit_margin_target)
+        # 마진은 compute_dcf 와 동일하게 **연도별 경로(배열)** 를 받는다. 길이가 모자라면
+        # 마지막 값이 이어진다(스칼라면 전 기간 동일).
+        margins = (list(ebit_margin_target)
+                   if isinstance(ebit_margin_target, (list, tuple))
+                   else [ebit_margin_target])
+        margins = [float(x) for x in margins]
+        margins = (margins + [margins[-1]] * n_fore)[:n_fore]
         split = cogs_pct_default / max(cogs_pct_default + sga_pct_default, 1e-9)
-        cogs_pct = opex_target_pct * split
-        sga_pct = opex_target_pct * (1 - split)
+        cogs_pct = [(100 - mg) * split for mg in margins]
+        sga_pct = [(100 - mg) * (1 - split) for mg in margins]
     else:
-        cogs_pct, sga_pct = cogs_pct_default, sga_pct_default
+        cogs_pct = [cogs_pct_default] * n_fore
+        sga_pct = [sga_pct_default] * n_fore
 
     tax_rate_pct = float(assumptions.get("tax_rate_pct") or tax_v.value)
 
@@ -213,8 +220,13 @@ def _build_pl(rev_hist, cogs_hist, sga_hist, ie_hist, tax_hist, ni_hist, da_hist
     for g in growth:
         prev = prev * (1 + g / 100)
         rev_fore.append(prev)
-    cogs_fore = [r * cogs_pct / 100 for r in rev_fore]
-    sga_fore = [r * sga_pct / 100 for r in rev_fore]
+    # cogs_pct/sga_pct 는 연도별 리스트(스칼라도 허용 — 전 기간 동일로 펼친다).
+    _cogs_path = (list(cogs_pct) if isinstance(cogs_pct, (list, tuple))
+                  else [cogs_pct] * len(rev_fore))
+    _sga_path = (list(sga_pct) if isinstance(sga_pct, (list, tuple))
+                 else [sga_pct] * len(rev_fore))
+    cogs_fore = [r * p / 100 for r, p in zip(rev_fore, _cogs_path)]
+    sga_fore = [r * p / 100 for r, p in zip(rev_fore, _sga_path)]
     ebit_fore = [r - c - s for r, c, s in zip(rev_fore, cogs_fore, sga_fore)]
     capex_fore = [r * capex_pct / 100 for r in rev_fore]
     rev_prev_chain = [rev_hist[-1] or 0] + rev_fore[:-1]

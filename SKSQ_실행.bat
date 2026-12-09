@@ -13,7 +13,8 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
-start "" http://localhost:8501
+rem Open the browser after the server has had a moment to start
+start "" /min cmd /c "timeout /t 3 /nobreak >nul & start "" http://localhost:8501"
 ".venv\Scripts\python.exe" -m uvicorn server.main:app --port 8501
 echo.
 echo Server stopped. Press any key to close.

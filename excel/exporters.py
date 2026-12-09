@@ -19,6 +19,16 @@ def _assume(note: str) -> Provenance:
                       source_type=SourceType.ASSUMPTION, source_url="(assumption)", note=note)
 
 
+def _at(v, i: int) -> float:
+    """연도별 경로(리스트) 또는 스칼라에서 i 번째 연도 값을 꺼낸다.
+    길이가 모자라면 마지막 값이 이어진다(compute_dcf 의 경로 규약과 동일)."""
+    if isinstance(v, (list, tuple)):
+        if not v:
+            return 0.0
+        return float(v[i] if i < len(v) else v[-1])
+    return float(v)
+
+
 def sangjeung_workbook(company: str, year: int | None = None,
                        real_estate_heavy: bool | None = None, report: str = "annual",
                        nav_only: bool | None = None, largest_shareholder: bool = False,
@@ -376,10 +386,10 @@ def dcf_full_workbook(company: str, wacc_pct: float, net_debt: float, revenue_gr
 
     _row_hist_input(4, "매출액", pl["rev_hist"], "매출액")
     for c, v in zip(fore_cols, pl["rev_fore"]):
-        wb.fcell(4, ord(c) - 64, f"={_prev_col(c)}4*(1+{c}42/100)")
+        wb.fcell(4, ord(c) - 64, f"={_prev_col(c)}4*(1+{c}45/100)")
     _row_hist_input(5, "매출원가", pl["cogs_hist"], "매출원가")
     for c in fore_cols:
-        wb.fcell(5, ord(c) - 64, f"={c}4*$B$40/100")
+        wb.fcell(5, ord(c) - 64, f"={c}4*{c}40/100")
     for c in all_cols:
         wb.fcell(6, ord(c) - 64, f"={c}4-{c}5")
     wb.put(6, 1, "매출총이익")
@@ -388,7 +398,7 @@ def dcf_full_workbook(company: str, wacc_pct: float, net_debt: float, revenue_gr
     wb.put(7, 1, "매출총이익률(%)")
     _row_hist_input(8, "판매비와관리비", pl["sga_hist"], "판매비와관리비")
     for c in fore_cols:
-        wb.fcell(8, ord(c) - 64, f"={c}4*$B$41/100")
+        wb.fcell(8, ord(c) - 64, f"={c}4*{c}41/100")
     for c in all_cols:
         wb.fcell(9, ord(c) - 64, f"={c}6-{c}8")
     wb.put(9, 1, "영업이익")
@@ -454,12 +464,17 @@ def dcf_full_workbook(company: str, wacc_pct: float, net_debt: float, revenue_gr
 
     wb.section(39, "[가정] (파란 셀 — 조정하면 위 표가 자동 반영)")
     a = m["assumptions"]
-    wb.icell(40, 2, round(a["cogs_pct"], 2), _assume("최근 3개년 매출원가/매출 평균(실데이터 역산 기본값)"),
-            fmt="0.00", src_label="매출원가율(%)")
-    wb.put(40, 1, "매출원가율(%)")
-    wb.icell(41, 2, round(a["sga_pct"], 2), _assume("최근 3개년 판관비/매출 평균(실데이터 역산 기본값)"),
-            fmt="0.00", src_label="판관비율(%)")
-    wb.put(41, 1, "판관비율(%)")
+    # 매출원가율·판관비율은 연도별 경로(영업이익률 경로에서 환산) — 성장률과 같은 형태로
+    # 예측연도 칸마다 깐다. 스칼라 마진이면 전 연도 같은 값이 들어간다.
+    for i, c in enumerate(fore_cols):
+        wb.icell(40, ord(c) - 64, round(_at(a["cogs_pct"], i), 2),
+                 _assume("영업이익률 경로 → 과거 COGS:SG&A 비중으로 배분(사용자 입력 없으면 3개년 평균)"),
+                 fmt="0.00", src_label=f"매출원가율 {m['fore_years'][i]}(%)")
+        wb.icell(41, ord(c) - 64, round(_at(a["sga_pct"], i), 2),
+                 _assume("영업이익률 경로 → 과거 COGS:SG&A 비중으로 배분(사용자 입력 없으면 3개년 평균)"),
+                 fmt="0.00", src_label=f"판관비율 {m['fore_years'][i]}(%)")
+    wb.put(40, 1, "매출원가율(%, 연차별)")
+    wb.put(41, 1, "판관비율(%, 연차별)")
     wb.icell(42, 2, round(capex_pct, 2), _assume("사용자 입력(compute_dcf)"), fmt="0.00",
             src_label="Capex율(%)")
     wb.put(42, 1, "CAPEX율(%, 매출대비)")
@@ -768,8 +783,14 @@ def dcf_full_workbook(company: str, wacc_pct: float, net_debt: float, revenue_gr
     r = 4
     rows = [
         ("[수익 관련 가정]", None, None, None),
-        ("매출원가율", f"{a['cogs_pct']:.2f}", "%", "최근 3개년 평균(실데이터 역산)"),
-        ("판관비율", f"{a['sga_pct']:.2f}", "%", "최근 3개년 평균(실데이터 역산)"),
+    ] + [
+        (f"매출원가율({yr})", f"{_at(a['cogs_pct'], i):.2f}", "%",
+         "영업이익률 경로 → 과거 COGS:SG&A 비중으로 배분")
+        for i, yr in enumerate(m["fore_years"])
+    ] + [
+        (f"판관비율({yr})", f"{_at(a['sga_pct'], i):.2f}", "%",
+         "영업이익률 경로 → 과거 COGS:SG&A 비중으로 배분")
+        for i, yr in enumerate(m["fore_years"])
     ] + [
         (f"매출성장률({yr})", f"{g:.2f}", "%", "사용자 입력(compute_dcf 파라미터 — dcf_full_workbook 은 항상 명시값을 받음)")
         for yr, g in zip(m["fore_years"], a["growth"])
