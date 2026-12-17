@@ -21,3 +21,7 @@ _*.txt
 # 로컬에서는 앱 폴더로 폴백한다 — 텔레그램 채널 원문이라 저장소에 올리면 안 된다.
 muse.db
 *.session
+
+# 생성된 기업 리포트(업무 산출물 — 이관 제외)
+*_company_overview.html
+*_overview.html

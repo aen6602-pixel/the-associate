@@ -13,8 +13,11 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
-rem Open the browser after the server has had a moment to start
-start "" /min cmd /c "timeout /t 3 /nobreak >nul & start "" http://localhost:8501"
+rem Already running (e.g. second double-click)? Just open the browser and leave.
+".venv\Scripts\python.exe" open_when_ready.py --check
+if not errorlevel 1 exit /b 0
+rem Open the browser only once the server answers (startup takes ~10s)
+start "" /b ".venv\Scripts\python.exe" open_when_ready.py
 ".venv\Scripts\python.exe" -m uvicorn server.main:app --port 8501
 echo.
 echo Server stopped. Press any key to close.
